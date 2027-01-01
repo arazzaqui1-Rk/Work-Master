@@ -1,0 +1,6 @@
+{
+  "name": "WorkUpdate – Daily Work Management System",
+  "description": "Multi-user daily work management system with role-based workspaces, task assignments, attachments, automated deadline reminders via Web Push, team oversight, reports, and automated backups.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
