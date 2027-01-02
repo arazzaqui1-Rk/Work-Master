@@ -1,58 +1,63 @@
 import React, { useState } from 'react';
 import { BellRing, FileSpreadsheet, Lock, Users } from 'lucide-react';
 import {
+  formatAuthError,
   loginWithEmail,
   registerWithEmail,
+  requestPasswordReset,
   signInWithGoogle,
 } from '../lib/firebase.ts';
 
+type AuthMode = 'login' | 'register' | 'reset';
+
 export const AuthView: React.FC = () => {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<AuthMode>('login');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
 
   const handleGoogle = async () => {
     setError('');
+    setInfo('');
     setBusy(true);
     try {
       await signInWithGoogle();
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : 'Unable to sign in with Google.';
-      setError(msg.replace('Firebase: ', ''));
+      console.error('Google Sign-In failed:', err);
+      setError(formatAuthError(err, 'google'));
     } finally {
       setBusy(false);
     }
   };
 
-  const handleEmailSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setInfo('');
     setBusy(true);
     try {
-      if (mode === 'register') {
+      const normalizedEmail = email.trim();
+      if (mode === 'reset') {
+        await requestPasswordReset(normalizedEmail);
+        setInfo(
+          `If an account exists for ${normalizedEmail}, a password reset link has been sent to that inbox.`,
+        );
+      } else if (mode === 'register') {
         if (!fullName.trim()) {
           setError('Please enter your full name.');
           setBusy(false);
           return;
         }
-        await registerWithEmail(fullName, email.trim(), password);
+        await registerWithEmail(fullName, normalizedEmail, password);
       } else {
-        await loginWithEmail(email.trim(), password);
+        await loginWithEmail(normalizedEmail, password);
       }
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : 'Authentication failed.';
-      if (msg.includes('operation-not-allowed')) {
-        setError(
-          'Email/Password sign-in is disabled in Firebase Console. Please use Google Sign-In below.',
-        );
-      } else {
-        setError(msg.replace('Firebase: ', ''));
-      }
+      console.error(`${mode} failed:`, err);
+      setError(formatAuthError(err, mode === 'reset' ? 'reset' : 'email'));
     } finally {
       setBusy(false);
     }
@@ -78,11 +83,14 @@ export const AuthView: React.FC = () => {
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#0F2447]">
             {mode === 'login'
               ? 'Sign in to your workspace'
-              : 'Create your WorkUpdate account'}
+              : mode === 'register'
+                ? 'Create your WorkUpdate account'
+                : 'Reset your password'}
           </h1>
           <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-            Daily work updates, role-based team oversight, deadline push reminders, and
-            print-ready reports in one organized workspace.
+            {mode === 'reset'
+              ? 'Enter your account email and we will send you a password reset link.'
+              : 'Daily work updates, role-based team oversight, deadline push reminders, and print-ready reports in one organized workspace.'}
           </p>
 
           {error && (
@@ -94,40 +102,53 @@ export const AuthView: React.FC = () => {
             </div>
           )}
 
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleGoogle()}
-            className="mt-6 flex w-full items-center justify-center gap-3 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 disabled:opacity-60"
-          >
-            <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                fill="#4285F4"
-                d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-              />
-              <path
-                fill="#34A853"
-                d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-              />
-              <path
-                fill="#FBBC05"
-                d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-              />
-              <path
-                fill="#EA4335"
-                d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-              />
-            </svg>
-            Continue with Google
-          </button>
+          {info && (
+            <div
+              role="status"
+              className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+            >
+              {info}
+            </div>
+          )}
 
-          <div className="my-6 flex items-center gap-3 text-xs text-slate-400">
-            <div className="h-px flex-1 bg-slate-200" />
-            <span>or with email</span>
-            <div className="h-px flex-1 bg-slate-200" />
-          </div>
+          {mode !== 'reset' && (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleGoogle()}
+                className="mt-6 flex w-full items-center justify-center gap-3 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 disabled:opacity-60"
+              >
+                <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#4285F4"
+                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                  />
+                </svg>
+                Continue with Google
+              </button>
 
-          <form onSubmit={(e) => void handleEmailSubmit(e)} className="space-y-4">
+              <div className="my-6 flex items-center gap-3 text-xs text-slate-400">
+                <div className="h-px flex-1 bg-slate-200" />
+                <span>or with email</span>
+                <div className="h-px flex-1 bg-slate-200" />
+              </div>
+            </>
+          )}
+
+          <form onSubmit={(e) => void handleSubmit(e)} className={mode === 'reset' ? 'mt-6 space-y-4' : 'space-y-4'}>
             {mode === 'register' && (
               <div>
                 <label
@@ -166,24 +187,41 @@ export const AuthView: React.FC = () => {
               />
             </div>
 
-            <div>
-              <label
-                htmlFor="auth-password"
-                className="block text-xs font-medium text-slate-700 mb-1.5"
-              >
-                Password
-              </label>
-              <input
-                id="auth-password"
-                type="password"
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimum 6 characters"
-                className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#0F2447] focus:outline-none focus:ring-2 focus:ring-[#0F2447]/15"
-              />
-            </div>
+            {mode !== 'reset' && (
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label
+                    htmlFor="auth-password"
+                    className="block text-xs font-medium text-slate-700"
+                  >
+                    Password
+                  </label>
+                  {mode === 'login' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('reset');
+                        setError('');
+                        setInfo('');
+                      }}
+                      className="text-xs font-medium text-[#0F2447] hover:underline"
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="auth-password"
+                  type="password"
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimum 6 characters"
+                  className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#0F2447] focus:outline-none focus:ring-2 focus:ring-[#0F2447]/15"
+                />
+              </div>
+            )}
 
             <button
               type="submit"
@@ -194,22 +232,44 @@ export const AuthView: React.FC = () => {
                 ? 'Please wait…'
                 : mode === 'login'
                   ? 'Sign In'
-                  : 'Create Account'}
+                  : mode === 'register'
+                    ? 'Create Account'
+                    : 'Send Reset Link'}
             </button>
           </form>
 
           <p className="mt-5 text-center text-sm text-slate-600">
-            {mode === 'login' ? 'New to WorkUpdate?' : 'Already have an account?'}{' '}
-            <button
-              type="button"
-              onClick={() => {
-                setMode(mode === 'login' ? 'register' : 'login');
-                setError('');
-              }}
-              className="font-semibold text-[#0F2447] underline-offset-4 hover:underline"
-            >
-              {mode === 'login' ? 'Create account' : 'Sign in'}
-            </button>
+            {mode === 'login' ? (
+              <>
+                New to WorkUpdate?{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('register');
+                    setError('');
+                    setInfo('');
+                  }}
+                  className="font-semibold text-[#0F2447] underline-offset-4 hover:underline"
+                >
+                  Create account
+                </button>
+              </>
+            ) : (
+              <>
+                Remembered your password?{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setError('');
+                    setInfo('');
+                  }}
+                  className="font-semibold text-[#0F2447] underline-offset-4 hover:underline"
+                >
+                  Back to sign in
+                </button>
+              </>
+            )}
           </p>
         </div>
 
